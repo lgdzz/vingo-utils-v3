@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/duke-git/lancet/v2/convertor"
 	"github.com/duke-git/lancet/v2/formatter"
@@ -446,4 +447,14 @@ func SleepAfterDateString(date string) {
 	time.Sleep(time.Duration(ms) * time.Millisecond)
 
 	return
+}
+
+// Normalize 清除字符串中的所有 Unicode 空白字符。
+func Normalize(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) {
+			return -1
+		}
+		return r
+	}, s)
 }
