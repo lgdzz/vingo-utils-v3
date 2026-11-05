@@ -135,14 +135,18 @@ func (c *Context) Response(d *ResponseData) {
 		//}()
 	}
 
-	c.JSON(d.Status, gin.H{
+	result := gin.H{
 		"uuid":      uuid,
 		"error":     d.Error,
 		"message":   d.Message,
 		"s":         d.Secret,
 		"data":      d.Data,
 		"timestamp": time.Now().Unix(),
-	})
+	}
+	if other, ok := c.Get("other"); ok {
+		result["other"] = other
+	}
+	c.JSON(d.Status, result)
 }
 
 // ResponseBody 请求成功，带data数据
@@ -516,6 +520,7 @@ type ResponseData struct {
 	Message   string // 消息
 	Data      any    // 返回数据内容
 	Secret    bool   // 是否加密
+	Other     any    // 其他通知
 	NoLog     bool   // true时不记录日志
 }
 
