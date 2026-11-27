@@ -91,10 +91,11 @@ func NewPgSql(config Config) *Api {
 
 type PgsqlAdapter struct {
 	db *gorm.DB
+	ddlAPI
 }
 
 func NewPgsqlAdapter(db *gorm.DB) *PgsqlAdapter {
-	return &PgsqlAdapter{db: db}
+	return &PgsqlAdapter{db: db, ddlAPI: newDDLAPI(db, pgsqlDDLDialect())}
 }
 
 func (s *PgsqlAdapter) GetDatabases() ([]DatabaseInfo, error) {
@@ -509,4 +510,104 @@ func (s *PgsqlAdapter) AFSelect(g ...AFGroup) string {
 // Compare 比较
 func (s *PgsqlAdapter) Compare(column string, operator string, value any, typ CastType) string {
 	return fmt.Sprintf("%s %s %v", pgsqlCast(column, typ), operator, value)
+}
+
+// pgsqlDDLTableName 引用表名，支持 schema.table 形式
+func pgsqlDDLTableName(tableName string) string {
+	if strings.Contains(tableName, ".") {
+		parts := strings.SplitN(tableName, ".", 2)
+		return quoteIdentifier(parts[0]) + "." + quoteIdentifier(parts[1])
+	}
+	return quoteIdentifier(tableName)
+}
+
+// pgsqlDDLType 将逻辑类型映射为 PostgreSQL 字段类型
+func pgsqlDDLType(column ColumnOption) string {
+	typ := strings.ToLower(strings.TrimSpace(column.Type))
+
+	switch typ {
+	case "", "string":
+		length := column.Length
+		if length <= 0 {
+			length = 255
+		}
+		return fmt.Sprintf("varchar(%d)", length)
+	case "text":
+		return "text"
+	case "int", "integer":
+		return "integer"
+	case "bigint":
+		return "bigint"
+	case "float", "double":
+		return "double precision"
+	case "decimal", "numeric":
+		precision := column.Precision
+		if precision <= 0 {
+			precision = 10
+		}
+		return fmt.Sprintf("numeric(%d,%d)", precision, column.Scale)
+	case "bool", "boolean":
+		return "boolean"
+	case "date":
+		return "date"
+	case "datetime", "timestamp":
+		return "timestamp"
+	case "json":
+		return "jsonb"
+	case "blob":
+		return "bytea"
+	default:
+		if ddlIsSafeType(typ) {
+			return typ
+		}
+		return "varchar(255)"
+	}
+}
+
+// pgsqlDDLSerial 根据字段类型返回对应的序列伪类型
+func pgsqlDDLSerial(column ColumnOption) string {
+	if strings.EqualFold(strings.TrimSpace(column.Type), "bigint") {
+		return "bigserial"
+	}
+	return "serial"
+}
+
+// pgsqlDDLColumn 构造 PostgreSQL 字段定义片段
+func pgsqlDDLColumn(column ColumnOption) string {
+	typ := pgsqlDDLType(column)
+	if column.AutoIncrement {
+		typ = pgsqlDDLSerial(column)
+	}
+
+	def := quoteIdentifier(column.Name) + " " + typ
+	if column.AutoIncrement || !column.Nullable || column.PrimaryKey {
+		def += " NOT NULL"
+	} else {
+		def += " NULL"
+	}
+	if !column.AutoIncrement {
+		def += ddlDefaultClause(column.Default)
+	}
+	return def
+}
+
+// pgsqlDDLQuoteList 引用并拼接标识符列表
+func pgsqlDDLQuoteList(names []string) string {
+	quoted := make([]string, 0, len(names))
+	for _, name := range names {
+		quoted = append(quoted, quoteIdentifier(name))
+	}
+	return strings.Join(quoted, ",")
+}
+
+// pgsqlDDLDialect 返回 PostgreSQL DDL 方言配置
+func pgsqlDDLDialect() ddlDialect {
+	return ddlDialect{
+		quote:              quoteIdentifier,
+		table:              pgsqlDDLTableName,
+		column:             pgsqlDDLColumn,
+		quoteList:          pgsqlDDLQuoteList,
+		primaryKeys:        mysqlDDLPrimaryKeys,
+		alterColumnComment: ddlCommentColumn,
+	}
 }

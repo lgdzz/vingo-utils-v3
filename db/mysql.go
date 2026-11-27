@@ -98,10 +98,11 @@ func NewMysql(config Config) *Api {
 
 type MysqlAdapter struct {
 	db *gorm.DB
+	ddlAPI
 }
 
 func NewMysqlAdapter(db *gorm.DB) *MysqlAdapter {
-	return &MysqlAdapter{db: db}
+	return &MysqlAdapter{db: db, ddlAPI: newDDLAPI(db, mysqlDDLDialect())}
 }
 
 func (s *MysqlAdapter) GetDatabases() ([]DatabaseInfo, error) {
@@ -443,4 +444,150 @@ func (s *MysqlAdapter) AFSelect(g ...AFGroup) string {
 // Compare 比较
 func (s *MysqlAdapter) Compare(column string, operator string, value any, typ CastType) string {
 	return fmt.Sprintf("%s %s %v", mysqlCast(column, typ), operator, value)
+}
+
+// mysqlDDLQuote 使用反引号引用 MySQL 标识符
+func mysqlDDLQuote(name string) string {
+	return "`" + strings.ReplaceAll(name, "`", "``") + "`"
+}
+
+// mysqlDDLType 将逻辑类型映射为 MySQL 字段类型
+func mysqlDDLType(column ColumnOption) string {
+	typ := strings.ToLower(strings.TrimSpace(column.Type))
+
+	switch typ {
+	case "", "string":
+		length := column.Length
+		if length <= 0 {
+			length = 255
+		}
+		return fmt.Sprintf("varchar(%d)", length)
+	case "text":
+		return "text"
+	case "int", "integer":
+		return "int"
+	case "bigint":
+		return "bigint"
+	case "float", "double":
+		return "double"
+	case "decimal", "numeric":
+		precision := column.Precision
+		if precision <= 0 {
+			precision = 10
+		}
+		return fmt.Sprintf("decimal(%d,%d)", precision, column.Scale)
+	case "bool", "boolean":
+		return "tinyint(1)"
+	case "date":
+		return "date"
+	case "datetime", "timestamp":
+		return "datetime"
+	case "json":
+		return "json"
+	case "blob":
+		return "blob"
+	default:
+		if ddlIsSafeType(typ) {
+			return typ
+		}
+		return "varchar(255)"
+	}
+}
+
+// mysqlDDLColumn 构造 MySQL 字段定义片段
+func mysqlDDLColumn(column ColumnOption) string {
+	def := mysqlDDLQuote(column.Name) + " " + mysqlDDLType(column)
+
+	if column.AutoIncrement {
+		def += " AUTO_INCREMENT"
+	}
+	if !column.Nullable || column.PrimaryKey || column.AutoIncrement {
+		def += " NOT NULL"
+	} else {
+		def += " NULL"
+	}
+	def += ddlDefaultClause(column.Default)
+	if column.Comment != "" {
+		def += " COMMENT " + quoteLiteral(column.Comment)
+	}
+	return def
+}
+
+// mysqlDDLPrimaryKeys 合并并去重主键字段
+func mysqlDDLPrimaryKeys(option TableOption) []string {
+	keys := make([]string, 0)
+	exist := make(map[string]bool)
+
+	for _, key := range option.PrimaryKeys {
+		if key != "" && !exist[key] {
+			keys = append(keys, key)
+			exist[key] = true
+		}
+	}
+	for _, column := range option.Columns {
+		if column.PrimaryKey && column.Name != "" && !exist[column.Name] {
+			keys = append(keys, column.Name)
+			exist[column.Name] = true
+		}
+	}
+	return keys
+}
+
+// mysqlDDLQuoteList 引用并拼接标识符列表
+func mysqlDDLQuoteList(names []string) string {
+	quoted := make([]string, 0, len(names))
+	for _, name := range names {
+		quoted = append(quoted, mysqlDDLQuote(name))
+	}
+	return strings.Join(quoted, ",")
+}
+
+// mysqlDDLDialect 返回 MySQL DDL 方言配置
+func mysqlDDLDialect() ddlDialect {
+	return ddlDialect{
+		mysqlStyle:         true,
+		quote:              mysqlDDLQuote,
+		table:              mysqlDDLQuote,
+		column:             mysqlDDLColumn,
+		quoteList:          mysqlDDLQuoteList,
+		primaryKeys:        mysqlDDLPrimaryKeys,
+		alterColumnComment: mysqlAlterColumnComment,
+	}
+}
+
+// mysqlAlterColumnComment 重建 MySQL 字段定义以修改注释
+func mysqlAlterColumnComment(db *gorm.DB, d ddlDialect, tableName, columnName, comment string) error {
+	var columns []Column
+	if err := db.Raw("SHOW FULL COLUMNS FROM " + d.table(tableName)).Scan(&columns).Error; err != nil {
+		return err
+	}
+
+	var target *Column
+	for index := range columns {
+		if columns[index].Field == columnName {
+			target = &columns[index]
+			break
+		}
+	}
+	if target == nil {
+		return fmt.Errorf("字段[%s]不存在", columnName)
+	}
+
+	def := mysqlDDLQuote(target.Field) + " " + target.Type
+	if strings.Contains(strings.ToLower(target.Extra), "auto_increment") {
+		def += " AUTO_INCREMENT"
+	}
+	if strings.EqualFold(target.Null, "NO") {
+		def += " NOT NULL"
+	} else {
+		def += " NULL"
+	}
+	if target.Default.Valid {
+		value := target.Default.String
+		def += ddlDefaultClause(&value)
+	}
+	def += " COMMENT " + quoteLiteral(comment)
+
+	sqlText := "ALTER TABLE " + d.table(tableName) + " MODIFY COLUMN " + def
+	return db.Exec(sqlText).Error
 }

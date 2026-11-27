@@ -1,8 +1,8 @@
 ---
 name: vingo-utils-dev
-description: vingo-utils-v3 私人 Go 工具库开发规范。当任务涉及开发、修改、调试、扩展 vingo-utils-v3 仓库本身（module github.com/lgdzz/vingo-utils-v3），或基于该库编写下游 Go 项目代码、查找库内工具方法、添加新包/新函数时使用。涵盖包结构导览、统一响应契约、panic 式错误处理、模型规范、测试与发布习惯，并强制要求所有文件操作先经用户确认。
+description: vingo-utils-v3 私人 Go 工具库开发规范。当任务涉及开发、修改、调试、扩展 vingo-utils-v3 仓库本身（module github.com/lgdzz/vingo-utils-v3），或基于该库编写下游 Go 项目代码、查找库内工具方法、添加新包/新函数时使用。涵盖包结构导览、统一响应契约、panic 式错误处理、模型规范、DDL 表结构变更、测试与发布习惯，并强制要求所有文件操作先经用户确认。
 name_cn: vingo-utils 开发规范
-description_cn: 针对 vingo-utils-v3 私人 Go 工具库的开发规范与常用工具速查，涵盖代码习惯、包结构、模型规范与发布流程，文件操作需用户确认。
+description_cn: 针对 vingo-utils-v3 私人 Go 工具库的开发规范与常用工具速查，涵盖代码习惯、包结构、模型规范、DDL 表结构变更与发布流程，文件操作需用户确认。
 create_source: super-agent-skill-creator
 AIGC:
   ContentProducer: '001191110102MAD55U9H0F10002'
@@ -92,6 +92,7 @@ AIGC:
 
 - 入参绑定：`vingo.GetRequestBody[T](c)` / `GetRequestQuery[T](c)`
 - 查询：`db.Find[T]`、`db.FindById[T]`、`db.QueryList[T]`（分页/树/导出统一入口）、`db.Api.QueryWhereXxx` 链式构造
+- 表结构变更：`dbApi.DDLCreateTable/DDLAddColumn/DDLModifyColumn/DDLDropPrimaryKey`（Adapter 提供；仅 mysql/pgsql/kingbase/openGauss，sqlite 不可用）
 - 事务：`db.Api.FastCommit(func(tx))`（自动回滚）
 - 缓存：`cache.Fast[T](redisApi, key, expired, func() T)`
 - 并发：`pool.FastPool(n, func(p))`、`p.FastSubmit`

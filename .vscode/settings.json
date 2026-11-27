@@ -1,0 +1,7 @@
+{
+  "autoHeaderTemplate.enabled": true,
+  "autoHeaderTemplate.author": "lgdz",
+  "autoHeaderTemplate.templates": {
+    ".go": "// *****************************************************************************\n// 作者: ${author}\n// 创建时间: ${year}/${month}/${day}\n// 描述：\n// *****************************************************************************\n\n"
+  }
+}

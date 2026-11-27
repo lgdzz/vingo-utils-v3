@@ -160,16 +160,48 @@ func (s *Api) CheckHasChild(model any, id int) bool
 func (s *Api) Operator(ctx any) *gorm.DB / OperatorWithTx(...)   // 注入操作人
 func (s *Api) Diff() *gorm.DB
 
-// 方言适配器（MysqlAdapter / PgsqlAdapter 双实现）
+// 方言适配器（MysqlAdapter / PgsqlAdapter / KingBaseAdapter / OpenGaussAdapter）
 type Adapter interface {
     GetDatabases() []DatabaseInfo
     GetTables() []TableInfo
     GetColumns(tableName string) []Column
     GetTableDDL(...) ...
+    // DDL 结构变更（11 个方法，签名见下方）
     Book() string                                          // HTML 数据字典
     ModelFiles(tableNames ...string) (bool, error)         // 生成 model 文件
     ...
 }
+
+// DDL 结构变更：由 Adapter 提供，Api 嵌入 Adapter 后可直接 dbApi.DDLXxx(...)
+type ColumnOption struct {
+    Name          string  // 字段名
+    Type          string  // string/text/int/bigint/float/decimal/bool/date/datetime/json/blob 或数据库原生类型
+    Length        int     // 字符串长度
+    Precision     int     // 数值精度
+    Scale         int     // 小数位
+    Nullable      bool    // 是否允许 NULL
+    PrimaryKey    bool    // 单字段主键
+    AutoIncrement bool    // 自增，建表/新增字段时指定
+    Default       *string // nil 表示不设置
+    Comment       string  // 字段注释
+}
+type TableOption struct {
+    Name        string         // 表名
+    Comment     string         // 表注释
+    Columns     []ColumnOption // 字段列表
+    PrimaryKeys []string       // 联合主键，与 ColumnOption.PrimaryKey 合并
+}
+func (s Adapter) DDLCreateTable(option TableOption) error                       // 事务内建表 + 表/字段注释
+func (s Adapter) DDLDropTable(tableName string) error
+func (s Adapter) DDLRenameTable(oldName, newName string) error
+func (s Adapter) DDLAlterTableComment(tableName, comment string) error
+func (s Adapter) DDLAddColumn(tableName string, column ColumnOption) error      // 事务内加字段 + 非 MySQL 注释
+func (s Adapter) DDLModifyColumn(tableName string, column ColumnOption) error   // 类型/空值/默认值/注释
+func (s Adapter) DDLRenameColumn(tableName, oldName, newName string) error
+func (s Adapter) DDLDropColumn(tableName, columnName string) error
+func (s Adapter) DDLAlterColumnComment(tableName, columnName, comment string) error
+func (s Adapter) DDLAddPrimaryKey(tableName string, columns ...string) error    // 支持联合主键
+func (s Adapter) DDLDropPrimaryKey(tableName string) error
 
 // 输入类型
 type TextSlice string        // "a,b,c" 形态，ToSlice/ToIntSlice/ToStringSlice/IsEmpty
@@ -180,6 +212,15 @@ type Id/UUID/Keyword/DetailInput/UpdateFieldInput struct
 func SetPathWithCreate[T any](model *T, parent *T, option *Option)
 func SetPathWithUpdate[T any](model *T, option Option)
 ```
+
+**DDL 方言与限制**
+
+- 实现集中在 `db/ddl.go`：`ddlAPI` 承载通用方法，`ddlDialect` 注入各库差异；`mysql.go`/`pgsql.go`/`kingbase.go`/`openGauss.go` 构造适配器时注入。
+- `mysqlStyle=true`（MySQL，以及 KingBase/openGauss 的 MySQL 兼容模式）用 `COMMENT=`、`ALTER TABLE ... COMMENT`、`MODIFY COLUMN`；其余用 `COMMENT ON TABLE/COLUMN` 与 `ALTER COLUMN`。
+- `DDLCreateTable`、`DDLAddColumn` 走事务；非 MySQL 分支会逐条执行 `COMMENT ON`。`DDLModifyColumn` 非 MySQL 分支固定用 `pgsqlDDLType`，且不会为自增字段重建序列。
+- `DDLDropPrimaryKey`：MySQL 直接 `DROP PRIMARY KEY`；PG 系从 `pg_constraint` 查约束名再 `DROP CONSTRAINT`，查不到则直接返回 nil。
+- `Default` 中 `NULL/TRUE/FALSE/CURRENT_TIMESTAMP.../NOW(...)` 与数值原样拼接，其余按字符串转义；原生 `Type` 经白名单校验（字母数字、`_`、空格、`()`、`,`）。
+- `sqlite` 驱动不设置 `Adapter`，调用以上 DDL 方法会空指针；仅在 `mysql/pgsql/kingbase/openGauss` 下使用。
 
 初始化约定：`db.NewDatabase(Config{...})` → `*Api`；用密文字段（ctype.Ciphertext/Password）必须传 `Secret`。
 

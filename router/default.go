@@ -105,6 +105,10 @@ func InitRouter(hook *Hook) {
 
 	// 注册基础路由
 	r.GET("/", func(c *gin.Context) {
+		c.String(http.StatusOK, "Hello!~")
+	})
+
+	r.GET("/console", func(c *gin.Context) {
 		Console(c, option)
 	})
 

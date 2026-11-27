@@ -136,13 +136,13 @@ func NewOpenGauss(config Config) *Api {
 type OpenGaussAdapter struct {
 	db     *gorm.DB
 	config *Config
+	ddlAPI
 }
 
 func NewOpenGaussAdapter(db *gorm.DB, config *Config) *OpenGaussAdapter {
-	return &OpenGaussAdapter{
-		db:     db,
-		config: config,
-	}
+	api := &OpenGaussAdapter{db: db, config: config}
+	api.ddlAPI = newDDLAPI(db, api.ddlDialect())
+	return api
 }
 
 // -----------------------------------------------------------------------------
@@ -1025,4 +1025,57 @@ func (s *OpenGaussAdapter) Compare(column string, operator string, value any, ty
 		return fmt.Sprintf("%s %s %v", mysqlCast(column, typ), operator, value)
 	}
 	return fmt.Sprintf("%s %s %v", pgsqlCast(column, typ), operator, value)
+}
+
+// ddlIsMysqlMode 判断当前是否为 MySQL 兼容模式
+func (s *OpenGaussAdapter) ddlIsMysqlMode() bool {
+	return s.config.Mode == "mysql"
+}
+
+// ddlTableName 按兼容模式引用表名
+func (s *OpenGaussAdapter) ddlTableName(tableName string) string {
+	if s.ddlIsMysqlMode() {
+		if strings.Contains(tableName, ".") {
+			parts := strings.SplitN(tableName, ".", 2)
+			return mysqlDDLQuote(parts[0]) + "." + mysqlDDLQuote(parts[1])
+		}
+		return mysqlDDLQuote(tableName)
+	}
+	return pgsqlDDLTableName(tableName)
+}
+
+// ddlColumn 按兼容模式构造字段定义片段
+func (s *OpenGaussAdapter) ddlColumn(column ColumnOption) string {
+	if s.ddlIsMysqlMode() {
+		return mysqlDDLColumn(column)
+	}
+	return pgsqlDDLColumn(column)
+}
+
+// ddlQuoteList 按兼容模式引用并拼接标识符列表
+func (s *OpenGaussAdapter) ddlQuoteList(names []string) string {
+	if s.ddlIsMysqlMode() {
+		return mysqlDDLQuoteList(names)
+	}
+	return pgsqlDDLQuoteList(names)
+}
+
+// ddlDialect 返回 openGauss DDL 方言配置
+func (s *OpenGaussAdapter) ddlDialect() ddlDialect {
+	d := ddlDialect{
+		quote:              quoteIdentifier,
+		table:              pgsqlDDLTableName,
+		column:             pgsqlDDLColumn,
+		quoteList:          pgsqlDDLQuoteList,
+		primaryKeys:        mysqlDDLPrimaryKeys,
+		alterColumnComment: ddlCommentColumn,
+	}
+	if s.ddlIsMysqlMode() {
+		d.mysqlStyle = true
+		d.quote = mysqlDDLQuote
+		d.table = s.ddlTableName
+		d.column = s.ddlColumn
+		d.quoteList = s.ddlQuoteList
+	}
+	return d
 }
