@@ -65,17 +65,7 @@ func NewOpenGauss(config Config) *Api {
 
 	// openGauss 使用 PostgreSQL wire protocol，
 	// 因此继续使用 gorm.io/driver/postgres 是正确的。
-	dsn := fmt.Sprintf(
-		"host=%s port=%s user=%s password=%s dbname=%s "+
-			"sslmode=disable search_path=%s connect_timeout=%d TimeZone=Asia/Shanghai",
-		config.Host,
-		config.Port,
-		config.Username,
-		config.Password,
-		config.Dbname,
-		quoteSearchPath(config.Schema),
-		config.ConnectTimeout,
-	)
+	dsn := config.pgDsn(quoteSearchPath(config.Schema))
 
 	dialector := &CustomDialector{
 		Dialector:  postgres.Open(dsn),

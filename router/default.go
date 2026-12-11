@@ -18,6 +18,7 @@ import (
 	"github.com/shirou/gopsutil/v3/process"
 )
 
+// Hook 路由钩子配置
 type Hook struct {
 	Option         HookOption
 	RegisterRouter func(r *gin.Engine)
@@ -27,13 +28,15 @@ type Hook struct {
 
 }
 
+// HookOption 路由配置
 type HookOption struct {
-	Name      string
-	Port      int
-	Copyright string
-	Debug     bool
-	Database  *db.Api
-	Redis     *redis.Config
+	Name             string
+	Port             int
+	Copyright        string
+	Debug            bool
+	Database         *db.Api
+	Redis            *redis.Api
+	EnableIdempotent bool // 是否启用默认幂等处理，启用时需配置 Redis
 
 	AllowCross     bool                // 是否允许跨域
 	AllowCrossFunc func(r *gin.Engine) // 自定义允许跨域方法
@@ -51,6 +54,9 @@ type WebItem struct {
 
 // InitRouter 初始化路由
 func InitRouter(hook *Hook) {
+	if hook == nil {
+		panic("路由配置不能为空")
+	}
 	var option = hook.Option
 	if option.Debug {
 		gin.SetMode(gin.DebugMode)
@@ -80,6 +86,12 @@ func InitRouter(hook *Hook) {
 
 	_ = r.SetTrustedProxies(option.TrustedProxies)
 
+	// 注册请求日志、异常处理、基础中间件，确保后续注册的路由全部生效
+	r.Use(requestLogMiddleware(), vingo.ExceptionHandler, BaseMiddle(hook))
+	if option.EnableIdempotent && option.Redis != nil {
+		r.Use(Idempotent(option.Redis))
+	}
+
 	// 加载web前端
 	for _, item := range hook.LoadWeb {
 		if item.FS.Fallback == "" {
@@ -100,9 +112,6 @@ func InitRouter(hook *Hook) {
 		context.Response(&vingo.ResponseData{Message: "404:Not Found", Error: 1})
 	})
 
-	// 注册异常处理、基础中间件
-	r.Use(vingo.ExceptionHandler, BaseMiddle(hook))
-
 	// 注册基础路由
 	r.GET("/", func(c *gin.Context) {
 		c.String(http.StatusOK, "Hello!~")
@@ -111,9 +120,6 @@ func InitRouter(hook *Hook) {
 	r.GET("/console", func(c *gin.Context) {
 		Console(c, option)
 	})
-
-	// SSL证书
-	ssl(r)
 
 	r.GET("/favicon.ico", func(c *gin.Context) {
 		c.Status(204) // No Content
@@ -134,7 +140,7 @@ func InitRouter(hook *Hook) {
 		fmt.Println(fmt.Sprintf("+ %v：%v:%v db:%v", option.Database.Config.Driver, option.Database.Config.Host, option.Database.Config.Port, option.Database.Config.Dbname))
 	}
 	if option.Redis != nil {
-		fmt.Println(fmt.Sprintf("+ redis：%v:%v db:%v prefix:%v", option.Redis.Host, option.Redis.Port, option.Redis.Select, option.Redis.Prefix))
+		fmt.Println(fmt.Sprintf("+ redis：%v:%v db:%v prefix:%v", option.Redis.Config.Host, option.Redis.Config.Port, option.Redis.Config.Select, option.Redis.Config.Prefix))
 	}
 	if option.Copyright == "" {
 		option.Copyright = fmt.Sprintf("Copyright © %d lgdz", time.Now().Year())
@@ -148,25 +154,32 @@ func InitRouter(hook *Hook) {
 	fmt.Println("+------------------------------------------------------------+")
 
 	// 开启服务
-	_ = r.Run(fmt.Sprintf(":%d", option.Port))
+	if err := r.Run(fmt.Sprintf(":%d", option.Port)); err != nil {
+		panic(fmt.Sprintf("服务启动失败：%v", err))
+	}
 }
 
+// Console 输出服务运行状况
 func Console(c *gin.Context, option HookOption) {
-
-	p, _ := process.NewProcess(int32(os.Getpid()))
-	mem, _ := p.MemoryInfo()
+	var memory uint64
+	if p, err := process.NewProcess(int32(os.Getpid())); err == nil && p != nil {
+		if mem, err := p.MemoryInfo(); err == nil && mem != nil {
+			memory = mem.RSS
+		}
+	}
 
 	ctx := vingo.Context{Context: c}
 	c.JSON(200, gin.H{
 		"Start Time":   option.startTime.Format(moment.DateTimeFormat),
 		"Running Time": FormatDuration(option.startTime, time.Now()),
-		"Use Memory":   vingo.FormatBytes(int64(mem.RSS), 2),
+		"Use Memory":   vingo.FormatBytes(int64(memory), 2),
 		"Goroutines":   runtime.NumGoroutine(),
 		"Client IP":    ctx.GetRealClientIP(),
 		"Version":      cli.Version,
 	})
 }
 
+// FormatDuration 格式化运行时长
 func FormatDuration(start, end time.Time) string {
 	duration := end.Sub(start)
 

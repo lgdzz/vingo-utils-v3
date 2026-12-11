@@ -1,7 +1,7 @@
 // *****************************************************************************
 // 作者: lgdz
-// 创建时间: 2026/7/29
-// 描述：
+// 创建时间: 2026/12/11
+// 描述: 解压功能内部实现
 // *****************************************************************************
 
 package file
@@ -19,8 +19,9 @@ import (
 	"strings"
 )
 
+// unzipZip 解压 zip 文件到 dst，跳过存在路径穿越风险的条目，
+// 同名文件通过 uniquePath 改名，保留原有解压行为。
 func unzipZip(src, dst string) error {
-
 	reader, err := zip.OpenReader(src)
 	if err != nil {
 		return err
@@ -28,25 +29,22 @@ func unzipZip(src, dst string) error {
 	defer reader.Close()
 
 	for _, file := range reader.File {
-
-		path := filepath.Join(dst, file.Name)
-
-		// 防止 zip slip
-		if !strings.HasPrefix(
-			filepath.Clean(path),
-			filepath.Clean(dst),
-		) {
+		path, ok := safeArchivePath(dst, file.Name)
+		if !ok {
 			continue
 		}
 
 		if file.FileInfo().IsDir() {
-			os.MkdirAll(path, 0755)
+			if err := os.MkdirAll(path, 0755); err != nil {
+				return err
+			}
 			continue
 		}
 
 		path = uniquePath(path)
-
-		os.MkdirAll(filepath.Dir(path), 0755)
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			return err
+		}
 
 		srcFile, err := file.Open()
 		if err != nil {
@@ -60,20 +58,25 @@ func unzipZip(src, dst string) error {
 		}
 
 		_, err = io.Copy(dstFile, srcFile)
-
-		dstFile.Close()
-		srcFile.Close()
+		dstCloseErr := dstFile.Close()
+		srcCloseErr := srcFile.Close()
 
 		if err != nil {
 			return err
+		}
+		if dstCloseErr != nil {
+			return dstCloseErr
+		}
+		if srcCloseErr != nil {
+			return srcCloseErr
 		}
 	}
 
 	return nil
 }
 
+// unzipTarGz 解压 tar.gz 文件到 dst。
 func unzipTarGz(src, dst string) error {
-
 	file, err := os.Open(src)
 	if err != nil {
 		return err
@@ -89,8 +92,8 @@ func unzipTarGz(src, dst string) error {
 	return extractTar(gz, dst)
 }
 
+// unzipTar 解压 tar 文件到 dst。
 func unzipTar(src, dst string) error {
-
 	file, err := os.Open(src)
 	if err != nil {
 		return err
@@ -100,35 +103,36 @@ func unzipTar(src, dst string) error {
 	return extractTar(file, dst)
 }
 
+// extractTar 从 tar 流中解出目录和普通文件，跳过存在路径穿越风险的条目。
+// 其他类型条目（如符号链接）按原有行为忽略。
 func extractTar(reader io.Reader, dst string) error {
-
 	tr := tar.NewReader(reader)
 
 	for {
-
 		header, err := tr.Next()
-
 		if err == io.EOF {
 			break
 		}
-
 		if err != nil {
 			return err
 		}
 
-		target := filepath.Join(dst, header.Name)
+		target, ok := safeArchivePath(dst, header.Name)
+		if !ok {
+			continue
+		}
 
 		switch header.Typeflag {
-
 		case tar.TypeDir:
-
-			os.MkdirAll(target, 0755)
+			if err := os.MkdirAll(target, 0755); err != nil {
+				return err
+			}
 
 		case tar.TypeReg:
-
 			target = uniquePath(target)
-
-			os.MkdirAll(filepath.Dir(target), 0755)
+			if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
+				return err
+			}
 
 			file, err := os.Create(target)
 			if err != nil {
@@ -136,11 +140,13 @@ func extractTar(reader io.Reader, dst string) error {
 			}
 
 			_, err = io.Copy(file, tr)
-
-			file.Close()
+			closeErr := file.Close()
 
 			if err != nil {
 				return err
+			}
+			if closeErr != nil {
+				return closeErr
 			}
 		}
 	}
@@ -148,8 +154,8 @@ func extractTar(reader io.Reader, dst string) error {
 	return nil
 }
 
+// unzipGzip 解压单个 gz 文件到 dst，文件名取压缩包去掉 .gz 后的基本名。
 func unzipGzip(src, dst string) error {
-
 	file, err := os.Open(src)
 	if err != nil {
 		return err
@@ -162,14 +168,8 @@ func unzipGzip(src, dst string) error {
 	}
 	defer gz.Close()
 
-	name := strings.TrimSuffix(
-		filepath.Base(src),
-		".gz",
-	)
-
-	target := uniquePath(
-		filepath.Join(dst, name),
-	)
+	name := strings.TrimSuffix(filepath.Base(src), ".gz")
+	target := uniquePath(filepath.Join(dst, name))
 
 	out, err := os.Create(target)
 	if err != nil {
@@ -178,58 +178,44 @@ func unzipGzip(src, dst string) error {
 	defer out.Close()
 
 	_, err = io.Copy(out, gz)
-
 	return err
 }
 
+// commandUnzip 调用外部命令解压，args 为完整命令及参数。
 func commandUnzip(args []string) error {
-
 	cmd := exec.Command(args[0], args[1:]...)
-
 	output, err := cmd.CombinedOutput()
-
 	if err != nil {
-		return fmt.Errorf(
-			"解压失败: %v %s",
-			err,
-			string(output),
-		)
+		return fmt.Errorf("解压失败: %v %s", err, string(output))
 	}
-
 	return nil
 }
 
+// isArchiveFile 通过文件头判断是否为 zip/gzip/tar 归档。
+// 第二个返回值是识别出的类型（zip/gzip/tar）。当前不识别 7z/rar。
 func isArchiveFile(path string) (bool, string, error) {
-
 	file, err := os.Open(path)
 	if err != nil {
 		return false, "", err
 	}
 	defer file.Close()
 
-	// 读取文件头
 	buf := make([]byte, 512)
-
 	n, err := file.Read(buf)
-
 	if err != nil && err != io.EOF {
 		return false, "", err
 	}
-
 	buf = buf[:n]
 
 	kind := http.DetectContentType(buf)
-
 	switch kind {
-
 	case "application/zip":
 		return true, "zip", nil
-
 	case "application/x-gzip":
 		return true, "gzip", nil
 	}
 
-	// tar 没有固定mime，通过tar头判断
+	// tar 没有固定 mime，通过 tar 头判断
 	if isTar(buf) {
 		return true, "tar", nil
 	}
@@ -237,12 +223,10 @@ func isArchiveFile(path string) (bool, string, error) {
 	return false, "", nil
 }
 
+// isTar 通过 ustar 标识判断缓冲区是否为 tar 文件头。
 func isTar(buf []byte) bool {
-
 	if len(buf) < 262 {
 		return false
 	}
-
-	// ustar 标识
 	return string(buf[257:262]) == "ustar"
 }

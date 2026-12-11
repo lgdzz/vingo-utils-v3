@@ -1,25 +1,21 @@
 // *****************************************************************************
 // 作者: lgdz
-// 创建时间: 2026/7/29
-// 描述：
+// 创建时间: 2026/12/11
+// 描述: 文件与目录复制的内部实现
 // *****************************************************************************
 
 package file
 
 import (
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 )
 
-// ---------------- 内部方法 ----------------
-
+// copyFile 复制单个文件，自动创建目标文件的父目录。
+// 目标文件已存在时由 os.Create 直接截断覆盖。
 func copyFile(src, dst string) error {
-
-	err := os.MkdirAll(filepath.Dir(dst), 0755)
-	if err != nil {
+	if err := os.MkdirAll(filepath.Dir(dst), 0755); err != nil {
 		return err
 	}
 
@@ -36,14 +32,12 @@ func copyFile(src, dst string) error {
 	defer dstFile.Close()
 
 	_, err = io.Copy(dstFile, srcFile)
-
 	return err
 }
 
+// copyDir 递归复制目录，子目录直接沿用同名目标路径，文件则通过 uniquePath 避免冲突。
 func copyDir(src, dst string) error {
-
-	err := os.MkdirAll(dst, 0755)
-	if err != nil {
+	if err := os.MkdirAll(dst, 0755); err != nil {
 		return err
 	}
 
@@ -53,16 +47,13 @@ func copyDir(src, dst string) error {
 	}
 
 	for _, entry := range entries {
-
 		srcPath := filepath.Join(src, entry.Name())
 		dstPath := filepath.Join(dst, entry.Name())
 
 		if entry.IsDir() {
 			err = copyDir(srcPath, dstPath)
 		} else {
-
 			dstPath = uniquePath(dstPath)
-
 			err = copyFile(srcPath, dstPath)
 		}
 
@@ -72,30 +63,4 @@ func copyDir(src, dst string) error {
 	}
 
 	return nil
-}
-
-// 如果存在自动改名
-func uniquePath(path string) string {
-
-	if _, err := os.Stat(path); os.IsNotExist(err) {
-		return path
-	}
-
-	ext := filepath.Ext(path)
-
-	base := strings.TrimSuffix(path, ext)
-
-	for i := 1; ; i++ {
-
-		newPath := fmt.Sprintf(
-			"%s_%d%s",
-			base,
-			i,
-			ext,
-		)
-
-		if _, err := os.Stat(newPath); os.IsNotExist(err) {
-			return newPath
-		}
-	}
 }

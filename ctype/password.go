@@ -29,6 +29,9 @@ const (
 	PasswordWeak   = 1 // 简单密码
 	PasswordMedium = 2 // 中等密码，任意两种字符组合
 	PasswordStrong = 3 // 复杂密码，必须包含四种字符组合
+
+	passwordCollideMax     = 3   // 最大碰撞次数
+	passwordCollideLockSec = 600 // 碰撞锁定秒数（10分钟）
 )
 
 type Password Ciphertext
@@ -228,10 +231,41 @@ func (s Password) CreatedAt() *moment.LocalTime {
 	return o.CreatedAt
 }
 
-// Match 判断密码是否等于指定原始密码
-func (s Password) Match(raw string) bool {
+// Match 判断密码是否等于指定原始密码。
+// 传入 update 回调时启用防碰撞验证：连续错误 3 次锁定 10 分钟，状态变化由回调交外部落库；
+// 未传或传入 nil 时仅做纯比对，不读取也不改变碰撞状态。
+func (s Password) Match(raw string, update ...func(password Password)) bool {
 	o := s.getObj()
-	return o.PasswordMd5 == cryptor.Md5(cryptor.Md5(raw)+o.Salt)
+
+	// 未启用防碰撞：保持原有纯比对行为
+	if len(update) == 0 || update[0] == nil {
+		return o.PasswordMd5 == cryptor.Md5(cryptor.Md5(raw)+o.Salt)
+	}
+
+	// 锁定期内直接拒绝验证
+	if o.CollideReleaseTime != nil && o.CollideReleaseTime.GtNow() {
+		panic("密码尝试多次错误，触发防碰撞安全机制，已锁定10分钟，请稍后再试~")
+	}
+
+	// 锁定已到期则清零计数，避免一次输错再次触锁
+	if o.CollideReleaseTime != nil {
+		o.CollideNum = 0
+		o.CollideReleaseTime = nil
+	}
+
+	matched := o.PasswordMd5 == cryptor.Md5(cryptor.Md5(raw)+o.Salt)
+	if matched {
+		o.CollideNum = 0
+		o.CollideReleaseTime = nil
+	} else {
+		o.CollideNum++
+		if o.CollideNum >= passwordCollideMax {
+			o.CollideReleaseTime = vingo.Of(moment.NowLocalTime().Add(passwordCollideLockSec))
+		}
+	}
+
+	update[0](mustMarshalPassword(o))
+	return matched
 }
 
 // IsExpired 检查是否过期

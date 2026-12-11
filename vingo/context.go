@@ -87,6 +87,7 @@ func (c *Context) Response(d *ResponseData) {
 	}
 
 	c.Context.Set("responseMessage", d.Message)
+	c.Context.Set("responseError", d.Error)
 
 	uuid := c.GetString("requestUUID")
 

@@ -46,7 +46,7 @@ func NewKingBase(config Config) *Api {
 		Config: config,
 	}
 
-	dsn := fmt.Sprintf("host=%s port=%s user=%s password=%s dbname=%s sslmode=disable search_path=%s connect_timeout=%d TimeZone=Asia/Shanghai", config.Host, config.Port, config.Username, config.Password, config.Dbname, config.Schema, config.ConnectTimeout)
+	dsn := config.pgDsn(config.Schema)
 
 	dialector := &CustomDialector{
 		Dialector:  postgres.Open(dsn),

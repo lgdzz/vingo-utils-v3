@@ -26,6 +26,7 @@ require (
 	github.com/qiniu/go-sdk/v7 v7.25.4
 	github.com/segmentio/kafka-go v0.4.50
 	github.com/shirou/gopsutil/v3 v3.24.5
+	github.com/shopspring/decimal v1.4.0
 	github.com/silenceper/wechat/v2 v2.1.12
 	github.com/wenlng/go-captcha-assets v1.0.7
 	github.com/wenlng/go-captcha/v2 v2.0.5
