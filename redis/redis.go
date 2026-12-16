@@ -8,6 +8,7 @@ package redis
 
 import (
 	"fmt"
+
 	"github.com/go-redis/redis"
 )
 
@@ -37,7 +38,7 @@ func NewRedis(config Config) *Api {
 	// 测试连接是否正常
 	_, err := api.Client.Ping().Result()
 	if err != nil {
-		fmt.Println(fmt.Sprintf("Redis连接异常：%v", err.Error()))
+		fmt.Printf("Redis连接异常：%v", err.Error())
 	}
 
 	return &api

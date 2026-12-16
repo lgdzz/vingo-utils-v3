@@ -4,7 +4,7 @@
 // 描述：人脸核身2.0
 // *****************************************************************************
 
-package wechat
+package minapp
 
 import (
 	"crypto/sha256"
@@ -17,29 +17,30 @@ import (
 	"github.com/lgdzz/vingo-utils-v3/vingo"
 )
 
-type FaceVerify struct{}
-
+// FaceGetVerifyIdResponse 获取核身会话响应
 type FaceGetVerifyIdResponse struct {
 	Errcode  int    `json:"errcode"`
 	Errmsg   string `json:"errmsg"`
 	VerifyId string `json:"verify_id"`
 }
 
+// CertInfo 证件信息
 type CertInfo struct {
 	Name   string `json:"name"`
 	IdCard string `json:"idCard"`
 }
 
+// FaceQueryObject 核身查询上下文
 type FaceQueryObject struct {
 	QueryData map[string]any `json:"queryData"`
 	CertInfo  CertInfo       `json:"certInfo"`
 }
 
 // FaceGetVerifyId 获取用户人脸核身会话唯一标识
-func (s *MiniProgram) FaceGetVerifyId(name string, idCard string, openid string) string {
+func (s *Api) FaceGetVerifyId(name string, idCard string, openid string) string {
 	accessToken, err := s.GetAuth().GetAccessToken()
 	if err != nil {
-		panic(err)
+		panic(fmt.Sprintf("获取微信小程序access_token失败：%v", err))
 	}
 	seqNo := vingo.OrderNo(32, nil)
 	response, _ := request.PostJSON(fmt.Sprintf("https://api.weixin.qq.com/cityservice/face/identify/getverifyid?access_token=%v", accessToken), map[string]any{
@@ -56,6 +57,9 @@ func (s *MiniProgram) FaceGetVerifyId(name string, idCard string, openid string)
 	vingo.StringToJson(string(response), &result)
 	if result.Errcode != 0 {
 		panic(result.Errmsg)
+	}
+	if result.VerifyId == "" {
+		panic("获取人脸核身verify_id为空")
 	}
 
 	certTypeBase64 := base64.StdEncoding.EncodeToString([]byte("IDENTITY_CARD"))
@@ -86,6 +90,7 @@ func (s *MiniProgram) FaceGetVerifyId(name string, idCard string, openid string)
 	return result.VerifyId
 }
 
+// FaceGetVerifyRetResponse 核身结果查询响应
 type FaceGetVerifyRetResponse struct {
 	Errcode   int    `json:"errcode"`
 	Errmsg    string `json:"errmsg"`
@@ -93,7 +98,10 @@ type FaceGetVerifyRetResponse struct {
 }
 
 // FaceQueryVerifyInfo 查询用户人脸核身真实验证结果
-func (s *MiniProgram) FaceQueryVerifyInfo(verifyId string, success func(info CertInfo)) {
+func (s *Api) FaceQueryVerifyInfo(verifyId string, success func(info CertInfo)) {
+	if success == nil {
+		panic("人脸核身成功回调不能为空")
+	}
 
 	var query FaceQueryObject
 	if !s.RedisApi.Get(verifyId, &query) {
@@ -102,7 +110,7 @@ func (s *MiniProgram) FaceQueryVerifyInfo(verifyId string, success func(info Cer
 
 	accessToken, err := s.GetAuth().GetAccessToken()
 	if err != nil {
-		panic(err)
+		panic(fmt.Sprintf("获取微信小程序access_token失败：%v", err))
 	}
 	response, _ := request.PostJSON(fmt.Sprintf("https://api.weixin.qq.com/cityservice/face/identify/queryverifyinfo?access_token=%v", accessToken), query.QueryData, request.Option{})
 
@@ -111,12 +119,10 @@ func (s *MiniProgram) FaceQueryVerifyInfo(verifyId string, success func(info Cer
 	if result.Errcode != 0 {
 		panic(result.Errmsg)
 	}
-
 	if result.VerifyRet != 10000 {
 		panic(fmt.Sprintf("人脸核身失败，错误码：%v", result.VerifyRet))
 	}
 
 	success(query.CertInfo)
-
 	s.RedisApi.Del(verifyId)
 }

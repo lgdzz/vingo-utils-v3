@@ -448,11 +448,89 @@ type Node struct{ NodeBase; Children []Node }
 
 ## wechat
 
+基于 `silenceper/wechat/v2` 的微信小程序与公众号二次封装，业务失败统一 panic。
+服务号与订阅号共用 `officialaccount` API，统一封装在 `wechat/official`；差异仅为账号权限/配额。共享 Redis 缓存适配器位于 `wechat/internal/cache`。
+
 ```go
-func NewMiniProgram(miniProgramConfig *MiniProgramConfig) *MiniProgram   // silenceper/wechat v2 + Redis 缓存 access_token
-func (s *MiniProgram) FaceGetVerifyId(name, idCard, openid string) string          // 人脸核身 2.0
-func (s *MiniProgram) FaceQueryVerifyInfo(verifyId string, success func(info CertInfo))
-type Cache struct{ RedisApi *vReids.Api }   // 实现 wechat SDK 的 cache 接口
+// 根包统一入口
+type Config struct {
+    RedisApi *redis.Api      // 共用 redis，子配置未设置时自动回填
+    MiniApp  *minapp.Config
+    Official *official.Config
+}
+type Api struct {
+    Config   *Config
+    MiniApp  *minapp.Api
+    Official *official.Api
+}
+func New(cfg *Config) *Api
+
+// 旧版小程序调用保持兼容
+type MiniProgramConfig = minapp.Config
+type MiniProgram = minapp.Api
+type Cache = cache.Cache // wechat/internal/cache.Cache
+func NewMiniProgram(cfg *MiniProgramConfig) *MiniProgram
+```
+
+### wechat/minapp
+
+```go
+type Config struct {
+    AppID, AppSecret, Token, EncodingAESKey string
+    RedisApi                              *redis.Api
+    UseStableAK                           bool
+}
+func New(cfg *Config) *Api
+
+func (s *Api) AccessToken() string
+func (s *Api) Code2Session(jsCode string) auth.ResCode2Session
+func (s *Api) GetPhoneNumber(code string) auth.PhoneInfo
+func (s *Api) DecryptUserData(sessionKey, encryptedData, iv string) *encryptor.PlainData
+func (s *Api) WXACodeUnlimit(scene, page string, width int) []byte
+func (s *Api) GenerateScheme(params *urlscheme.USParams) string
+func (s *Api) GenerateURLLink(params *urllink.ULParams) string
+func (s *Api) GenerateShortLink(pageURL, pageTitle string, permanent bool) string
+func (s *Api) SendSubscribe(toUser, templateID, page string, data map[string]any) int64
+func (s *Api) CheckText(openID, content string, scene security.MsgScene) security.MsgCheckResponse
+func (s *Api) CheckMediaAsync(mediaURL string, mediaType uint8, openID string, scene uint8) string
+func (s *Api) ParsePushMessage(r *http.Request) (message.MsgType, message.EventType, message.PushData)
+func (s *Api) FaceGetVerifyId(name, idCard, openid string) string
+func (s *Api) FaceQueryVerifyInfo(verifyId string, success func(info CertInfo))
+```
+
+### wechat/official
+
+```go
+type Config struct {
+    AppID, AppSecret, Token, EncodingAESKey string
+    RedisApi                              *redis.Api
+    UseStableAK                           bool
+}
+func New(cfg *Config) *Api
+
+// OAuth与JS-SDK
+func (s *Api) OAuthRedirectURL(redirectURI, scope, state string) string
+func (s *Api) OAuthUserByCode(code string) oauth.UserInfo
+func (s *Api) JSSDKConfig(uri string) *js.Config
+
+// 菜单与用户
+func (s *Api) SetMenu(buttons []*menu.Button)
+func (s *Api) GetMenu() menu.ResMenu
+func (s *Api) DeleteMenu()
+func (s *Api) GetUserInfo(openID string) *user.Info
+func (s *Api) ListUserOpenIDs(nextOpenID ...string) *user.OpenidList
+func (s *Api) CreateTag(tagName string) *user.TagInfo
+func (s *Api) BatchTag(openIDs []string, tagID int32)
+func (s *Api) BatchUntag(openIDs []string, tagID int32)
+func (s *Api) GetBlackList(beginOpenID ...string) *user.OpenidList
+func (s *Api) BatchBlackList(openIDs ...string)
+func (s *Api) BatchUnBlackList(openIDs ...string)
+
+// 消息与推送
+func (s *Api) SendTemplateMessage(msg *message.TemplateMessage) int64
+func (s *Api) SendSubscribeMessage(msg *message.SubscribeMessage)
+func (s *Api) SendCustomerText(toUser, content string)
+func (s *Api) HandlePush(writer http.ResponseWriter, request *http.Request, handler func(*message.MixMessage) *message.Reply) string
 ```
 
 ## onlyoffice
