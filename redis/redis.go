@@ -38,7 +38,7 @@ func NewRedis(config Config) *Api {
 	// 测试连接是否正常
 	_, err := api.Client.Ping().Result()
 	if err != nil {
-		fmt.Printf("Redis连接异常：%v", err.Error())
+		fmt.Printf("Redis连接异常：%v\n", err.Error())
 	}
 
 	return &api

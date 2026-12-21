@@ -133,14 +133,14 @@ func InitRouter(hook *Hook) {
 	hook.RegisterRouter(r)
 
 	fmt.Println("+------------------------------------------------------------+")
-	fmt.Printf("+ 项目名称：%v", option.Name)
-	fmt.Printf("+ 服务端口：%d", option.Port)
-	fmt.Printf("+ 调试模式：%v", option.Debug)
+	fmt.Printf("+ 项目名称：%v\n", option.Name)
+	fmt.Printf("+ 服务端口：%d\n", option.Port)
+	fmt.Printf("+ 调试模式：%v\n", option.Debug)
 	if option.Database != nil {
-		fmt.Printf("+ %v：%v:%v db:%v", option.Database.Config.Driver, option.Database.Config.Host, option.Database.Config.Port, option.Database.Config.Dbname)
+		fmt.Printf("+ %v：%v:%v db:%v\n", option.Database.Config.Driver, option.Database.Config.Host, option.Database.Config.Port, option.Database.Config.Dbname)
 	}
 	if option.Redis != nil {
-		fmt.Printf("+ redis：%v:%v db:%v prefix:%v", option.Redis.Config.Host, option.Redis.Config.Port, option.Redis.Config.Select, option.Redis.Config.Prefix)
+		fmt.Printf("+ redis：%v:%v db:%v prefix:%v\n", option.Redis.Config.Host, option.Redis.Config.Port, option.Redis.Config.Select, option.Redis.Config.Prefix)
 	}
 	if option.Copyright == "" {
 		option.Copyright = fmt.Sprintf("Copyright © %d lgdz", time.Now().Year())
@@ -149,8 +149,8 @@ func InitRouter(hook *Hook) {
 	option.startTime = time.Now()
 
 	vingo.ApiAddress(option.Port)
-	fmt.Printf("+ 启动时间：%v", option.startTime.Format(moment.DateTimeFormat))
-	fmt.Printf("+ 技术支持：%v", option.Copyright)
+	fmt.Printf("+ 启动时间：%v\n", option.startTime.Format(moment.DateTimeFormat))
+	fmt.Printf("+ 技术支持：%v\n", option.Copyright)
 	fmt.Println("+------------------------------------------------------------+")
 
 	// 开启服务
