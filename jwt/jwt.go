@@ -68,7 +68,8 @@ func (s *Api[T]) Issued(body Body[T]) Response {
 	exp := now.Unix() + hour
 	if body.CheckTK {
 		body.Ticket = &Ticket{Key: cryptor.Md5(fmt.Sprintf("%v%v", s.Secret, body.Id)), TK: vingo.RandomString(50)}
-		s.Api.Set(body.Ticket.Key, body.Ticket.TK, time.Duration(exp-time.Now().Unix()))
+		// exp 与 Unix() 均为秒级时间戳，差值需按秒构造 Duration，否则会被当成纳秒导致 Redis PX 0 报错。
+		s.Api.Set(body.Ticket.Key, body.Ticket.TK, time.Duration(exp-time.Now().Unix())*time.Second)
 	}
 	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{"id": body.Id, "checkTk": body.CheckTK, "ticket": body.Ticket, "business": body.Business, "exp": exp}).SignedString([]byte(s.Secret))
 	if err != nil {
