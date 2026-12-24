@@ -13,6 +13,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"syscall"
+	"time"
 
 	"github.com/gookit/rotatefile"
 	"github.com/gookit/slog"
@@ -25,12 +26,17 @@ var (
 	closeOnce sync.Once
 
 	consoleHandler *dynamicConsoleHandler
+	flushStop      chan struct{}
+	flushDone      chan struct{}
 )
 
+const defaultFlushInterval = 3 * time.Second // 默认定时刷盘间隔
+
 var (
-	buffSize   int    = 10 * 1024         // 10k写一次文件
-	maxSize    uint64 = 100 * 1024 * 1024 // 最大日志文件100M
-	backupTime uint   = 24 * 15           // 日志保留15天
+	buffSize      int           = 10 * 1024            // 10k写一次文件
+	maxSize       uint64        = 100 * 1024 * 1024    // 最大日志文件100M
+	backupTime    uint          = 24 * 15              // 日志保留15天
+	flushInterval time.Duration = defaultFlushInterval // 定时刷盘间隔
 )
 
 func SetBuffSize(size int) {
@@ -43,6 +49,14 @@ func SetMaxSize(size uint64) {
 
 func SetBackupTime(day uint) {
 	backupTime = day * 24
+}
+
+// SetFlushInterval 设置定时刷盘间隔，需在 Init 前调用，默认 3 秒
+func SetFlushInterval(interval time.Duration) {
+	if interval <= 0 {
+		interval = defaultFlushInterval
+	}
+	flushInterval = interval
 }
 
 // SetConsoleEnabled 设置是否同时输出控制台
@@ -89,6 +103,25 @@ func Init(filePath ...string) {
 		// 控制台 Handler 始终注册
 		// 是否真正输出由 consoleEnabled 控制
 		logger.AddHandler(consoleHandler)
+
+		// 定时刷盘，避免缓冲日志在低流量时长期滞留内存
+		flushStop = make(chan struct{})
+		flushDone = make(chan struct{})
+		go func() {
+			defer close(flushDone)
+			ticker := time.NewTicker(flushInterval)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ticker.C:
+					if logger != nil {
+						_ = logger.Flush()
+					}
+				case <-flushStop:
+					return
+				}
+			}
+		}()
 
 		go waitSignal()
 	})
@@ -153,9 +186,17 @@ func waitSignal() {
 // Close 关闭日志
 func Close() {
 	closeOnce.Do(func() {
-		if logger != nil {
-			logger.MustClose()
+		if logger == nil {
+			return
 		}
+		// 先停止定时刷盘并等待协程退出，避免与关闭 handler 并发
+		if flushStop != nil {
+			close(flushStop)
+		}
+		if flushDone != nil {
+			<-flushDone
+		}
+		logger.MustClose()
 	})
 }
 
