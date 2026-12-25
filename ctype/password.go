@@ -159,12 +159,15 @@ func (s Password) GetTotpUrl() string {
 	return o.TotpUrl
 }
 
-// MatchTotp totp验证
-func (s *Password) MatchTotp(code string, update func(password Password), skew ...uint) bool {
+// MatchTotp totp验证。force 为 true 时要求已初始化 totp，否则 panic；为 false 时未开启直接通过。
+func (s *Password) MatchTotp(code string, force bool, update func(password Password), skew ...uint) bool {
 	o := s.getObj()
 	if o.TotpSecret == "" {
-		// 未开启直接过
-		return true
+		if !force {
+			// 未开启直接过
+			return true
+		}
+		panic("未初始化totp，无法进行强制验证")
 	}
 
 	if o.CollideReleaseTime != nil && o.CollideReleaseTime.GtNow() {
