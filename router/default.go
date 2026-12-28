@@ -74,7 +74,7 @@ func InitRouter(hook *Hook) {
 	}, hook.AllowMethods)
 
 	r := gin.New()
-	r.Use(gin.Logger(), gin.Recovery())
+	r.Use(gin.LoggerWithConfig(gin.LoggerConfig{Skip: skipRequestLog}), gin.Recovery())
 
 	if option.AllowCrossFunc != nil {
 		// 自定义允许跨域方法
@@ -98,6 +98,8 @@ func InitRouter(hook *Hook) {
 			item.FS.Fallback = "index.html"
 		}
 		r.GET(item.Route+"/*filepath", func(c *gin.Context) {
+			// 前端静态资源请求不记录访问日志，避免日志噪音
+			c.Set("skipRequestLog", true)
 			handler := http.StripPrefix(item.Route, http.FileServer(item.FS))
 			handler.ServeHTTP(c.Writer, c.Request)
 		})

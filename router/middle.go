@@ -36,12 +36,17 @@ func BaseMiddle(hook *Hook) gin.HandlerFunc {
 	}
 }
 
+// skipRequestLog 判断是否跳过请求访问日志（如打包的前端静态资源）
+func skipRequestLog(c *gin.Context) bool {
+	return c.GetBool("skipRequestLog")
+}
+
 // requestLogMiddleware 请求日志中间件，放在异常处理外层以记录最终响应
 func requestLogMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		defer func() {
-			// 仅记录经过 BaseMiddle 且允许方法的请求，保持原有日志范围
-			if _, ok := c.Get("requestStart"); ok {
+			// 仅记录经过 BaseMiddle 且允许方法的非静态请求，保持原有业务日志范围
+			if _, ok := c.Get("requestStart"); ok && !skipRequestLog(c) {
 				requestLog(c)
 			}
 		}()
